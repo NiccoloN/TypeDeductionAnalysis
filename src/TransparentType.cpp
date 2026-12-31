@@ -149,7 +149,7 @@ const TransparentType* TransparentType::findGepSrcElementType(const TransparentT
       return curr;
     if (curr->isArrayTT())
       curr = cast<TransparentArrayType>(curr)->getElementType();
-    else if (curr->isStructTT())
+    else if (curr->isStructTT() && cast<TransparentStructType>(curr)->getNumFieldTypes() > 0)
       curr = cast<TransparentStructType>(curr)->getFieldType(0);
     else
       curr = nullptr;
@@ -236,6 +236,9 @@ TransparentType* TransparentType::getOrSetIndexedType(TransparentType* ptrOperan
           if (Type* currStructLLVMType = currStruct->getLLVMType())
             structLayout = dataLayout->getStructLayout(cast<StructType>(currStructLLVMType));
           unsigned numFields = currStruct->getNumFieldTypes();
+          if (numFields == 0) {
+            return nullptr;
+          }
           for (unsigned i = 0; i < numFields; i++) {
             TransparentType* fieldType = currStruct->getFieldType(i);
             unsigned fieldOffset = structLayout ? structLayout->getElementOffset(i) : currStruct->getFieldOffset(i);

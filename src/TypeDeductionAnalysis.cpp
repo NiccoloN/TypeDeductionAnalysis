@@ -21,8 +21,9 @@ using namespace tda;
 
 AnalysisKey TypeDeductionAnalysis::Key;
 
-TypeDeductionAnalysis::Result TypeDeductionAnalysis::run(Module& m, ModuleAnalysisManager&) {
+TypeDeductionAnalysis::Result TypeDeductionAnalysis::run(Module& m, ModuleAnalysisManager&, unsigned maxIterations) {
   LLVM_DEBUG(log().logln("[TypeDeductionAnalysis]", Logger::Magenta));
+  LLVM_DEBUG(log() << Logger::Blue << "[Max deduction iterations: " << maxIterations << "]\n" << Logger::Reset;);
   Result result;
 
   TypeDeductionAnalysisInfo::getInstance().initialize(m);
@@ -49,6 +50,11 @@ TypeDeductionAnalysis::Result TypeDeductionAnalysis::run(Module& m, ModuleAnalys
   // Continue deducing until a fix point is reached
   unsigned iterations = 0;
   while (changed) {
+    if (iterations >= maxIterations) {
+      errs() << "Warning: TypeDeductionAnalysis stopped after " << iterations
+             << " iterations without reaching a fixed point, deduced types may be incomplete\n";
+      break;
+    }
     LLVM_DEBUG(log() << Logger::Blue << "[Deduction iteration " << iterations << "]\n"
                      << Logger::Reset);
     iterations++;
@@ -125,6 +131,13 @@ const TypeAliasSet& TypeDeductionAnalysis::updateDeducedTypes(Value* value,
                                                               std::unique_ptr<TransparentType> deducedType) {
   TypeAliasSet& typeAliasSet = deducedTypes[value];
   if (!deducedType)
+    return typeAliasSet;
+  // Constants like `ptr null` are shared by all their uses: keep their initial type, or they would merge the types of
+  // unrelated values (e.g. different offsets of the same object memcpy-ed from `ptr null`, never reaching a fixed point).
+  // The same holds for addresses made from integers, like Rust's dangling pointers `inttoptr (i64 1 to ptr)`
+  auto* constExpr = dyn_cast<ConstantExpr>(value);
+  bool isAddressFromInt = constExpr && constExpr->getOpcode() == Instruction::IntToPtr;
+  if ((isa<ConstantData>(value) || isAddressFromInt) && !typeAliasSet.empty())
     return typeAliasSet;
 
   Logger& logger = log();
